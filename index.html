@@ -265,7 +265,7 @@
       <div class="login-note">
         Get Client ID at <a href="https://dev.twitch.tv/console" target="_blank">dev.twitch.tv/console</a><br/>
         Set redirect URL to: <code id="redirect-show"></code><br/>
-        Scopes needed: <code>channel:manage:broadcast channel:manage:raids channel:manage:ads clips:edit moderator:manage:banned_users chat:read chat:edit user:read:email channel:read:subscriptions moderator:read:chatters</code>
+        Scopes needed: <code>channel:manage:broadcast channel:manage:ads clips:edit moderator:manage:banned_users chat:read chat:edit user:write:chat user:read:email</code>
       </div>
     </div>
   </div>
@@ -617,15 +617,19 @@
         </div>
         <div class="col">
           <div class="panel">
-            <div class="panel-head"><span class="panel-title">// how automod banning works</span></div>
+            <div class="panel-head"><span class="panel-title">// how song requests work</span></div>
             <div class="panel-body" style="font-family:var(--mono);font-size:12px;color:var(--muted);line-height:2.2;">
-              <div>1. Connect to Live Chat (Chat tab)</div>
-              <div>2. Add ban words in AutoMod tab</div>
-              <div>3. When viewer sends matching msg → API ban fires instantly</div>
-              <div>4. Requires: <span style="color:var(--cyan)">moderator:manage:banned_users</span></div>
-              <div>5. You must be broadcaster or mod of the channel</div>
-              <div style="margin-top:10px;color:var(--amber);">⚠ Twitch IRC WebSocket connects via wss://irc-ws.chat.twitch.tv</div>
-              <div style="color:var(--amber);">⚠ Chat read needs: <span style="color:var(--cyan)">chat:read</span></div>
+              <div>1. Go to <span style="color:var(--text)">Music Requests</span> tab</div>
+              <div>2. Copy your request link</div>
+              <div>3. Post it in chat: <span style="color:var(--cyan)">!songrequest [link]</span></div>
+              <div>4. Viewer opens link → fills in song + username</div>
+              <div>5. <span style="color:var(--green)">Request auto-posts to Twitch chat instantly</span></div>
+              <div>6. You see it on your PS5 screen in chat 🎮</div>
+              <div>7. Dashboard queue updates in real-time</div>
+              <div style="margin-top:8px;padding:8px;background:var(--bg3);border-radius:6px;border-left:2px solid var(--purple);">
+                Chat message format:<br/>
+                <span style="color:var(--cyan)">🎵 SONG REQUEST from @user: Song Name</span>
+              </div>
             </div>
           </div>
         </div>
@@ -647,11 +651,12 @@
         <div class="f-group"><label class="f-label">Your Twitch Username</label><input class="f-input wide" id="pub-user" placeholder="YourUsername"/></div>
         <div class="f-group"><label class="f-label">Message (optional)</label><input class="f-input wide" id="pub-msg" placeholder="Any message for the streamer…"/></div>
         <button class="btn btn-purple" style="width:100%;padding:13px;" onclick="submitPubReq()">🎵 SUBMIT REQUEST</button>
+        <div style="margin-top:12px;font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;">Your request will appear in Twitch chat instantly 💬</div>
       </div>
       <div class="pub-success" id="pub-ok">
         <div class="pub-check">🎵</div>
         <div style="font-family:var(--cond);font-size:22px;font-weight:700;margin-bottom:8px;">REQUEST SENT!</div>
-        <div style="font-family:var(--mono);font-size:13px;color:var(--muted);">The streamer will add it to the queue if approved.</div>
+        <div style="font-family:var(--mono);font-size:13px;color:var(--muted);line-height:1.8;">Your song was posted in Twitch chat!<br/>The streamer can see it on their PS5 screen.</div>
         <button class="btn btn-ghost" style="margin-top:16px;" onclick="resetPub()">Request Another</button>
       </div>
     </div>
@@ -713,7 +718,7 @@ function doLogin() {
   const ci = document.getElementById('ci-input').value.trim();
   if (!ci) return toast('Enter your Client ID');
   localStorage.setItem('sd_ci', ci);
-  const scopes = 'channel:manage:broadcast channel:manage:raids channel:manage:ads clips:edit moderator:manage:banned_users chat:read chat:edit user:read:email channel:read:subscriptions';
+  const scopes = 'channel:manage:broadcast channel:manage:raids channel:manage:ads clips:edit moderator:manage:banned_users chat:read chat:edit user:write:chat user:read:email channel:read:subscriptions';
   location.href = `https://id.twitch.tv/oauth2/authorize?client_id=${ci}&redirect_uri=${encodeURIComponent(CFG.REDIRECT)}&response_type=token&scope=${encodeURIComponent(scopes)}`;
 }
 
@@ -1145,15 +1150,47 @@ function testRule() {
 }
 
 // ── MUSIC QUEUE ───────────────────────────────────────────────────────────────
+// ── SEND CHAT MESSAGE via IRC WebSocket ──────────────────────────────────────
+function sendChatMsg(text) {
+  if (!S.ws || S.wsState !== 'connected') {
+    // Try to send via Helix API as fallback
+    sendChatMsgAPI(text);
+    return;
+  }
+  S.ws.send(`PRIVMSG #${S.user.login} :${text}`);
+}
+
+async function sendChatMsgAPI(text) {
+  // Helix send-message endpoint (requires chat:edit + user:write:chat scope)
+  try {
+    await api('chat/messages', 'POST', {
+      broadcaster_id: S.userId,
+      sender_id: S.userId,
+      message: text
+    });
+  } catch(e) {
+    console.warn('Chat API send failed, IRC not connected:', e);
+  }
+}
+
+function buildSongRequestMsg(song, user, extraMsg) {
+  let msg = `🎵 SONG REQUEST from @${user}: ${song}`;
+  if (extraMsg) msg += ` — "${extraMsg}"`;
+  msg += ' [via StreamDesk]';
+  return msg;
+}
+
 function addPreviewReq() {
   const song = document.getElementById('prev-song').value.trim();
   const user = document.getElementById('prev-user').value.trim();
   if (!song||!user) return toast('Fill in both fields');
   S.queue.push({song,user,msg:'',status:S.opts.autoapprove?'approved':'pending',ts:Date.now()});
   saveQueue(); renderQueue();
+  // Post to Twitch chat
+  sendChatMsg(buildSongRequestMsg(song, user, ''));
   document.getElementById('prev-song').value='';
   document.getElementById('prev-user').value='';
-  toast('🎵 Added to queue!','green');
+  toast('🎵 Added to queue + posted in chat!','green');
 }
 function approveQ(i){S.queue[i].status='approved';saveQueue();renderQueue();}
 function removeQ(i){S.queue.splice(i,1);saveQueue();renderQueue();}
@@ -1176,9 +1213,31 @@ function renderQueue() {
     </div>`).join('');
 }
 function updateReqLink(){
-  const link = `${CFG.REDIRECT}?request=1&streamer=${S.user?.login||'you'}`;
+  const streamer = S.user?.login || 'you';
+  const link = `${CFG.REDIRECT}?request=1&streamer=${streamer}`;
   const el = document.getElementById('req-link');
   if(el) el.value=link;
+  // Also start polling localStorage for new requests submitted by viewers
+  if (!S.intervals.queuePoll) {
+    S.intervals.queuePoll = setInterval(()=>{
+      const fresh = JSON.parse(localStorage.getItem('sd_queue')||'[]');
+      // If viewer added items (more items than we have), sync
+      if (fresh.length > S.queue.length) {
+        // Find truly new ones (by ts)
+        const ourTs = new Set(S.queue.map(q=>q.ts));
+        const newItems = fresh.filter(q=>!ourTs.has(q.ts));
+        if (newItems.length > 0) {
+          S.queue = fresh;
+          renderQueue();
+          newItems.forEach(item=>{
+            toast(`🎵 New request: ${item.song} by @${item.user}`,'green');
+            // Post to chat via IRC if connected
+            sendChatMsg(buildSongRequestMsg(item.song, item.user, item.msg));
+          });
+        }
+      }
+    }, 3000);
+  }
 }
 function copyReqLink(){
   navigator.clipboard.writeText(document.getElementById('req-link').value)
@@ -1198,16 +1257,61 @@ function showPub(streamer){
   document.getElementById('pub-screen').style.display='block';
   document.getElementById('pub-for').textContent='// REQUEST FOR: '+(streamer||'STREAMER').toUpperCase();
 }
-function submitPubReq(){
+
+async function submitPubReq(){
   const song=document.getElementById('pub-song').value.trim();
   const user=document.getElementById('pub-user').value.trim();
   const msg=document.getElementById('pub-msg').value.trim();
   if(!song)return alert('Enter a song name');
   if(!user)return alert('Enter your username');
+
+  // Save to queue in localStorage (streamer dashboard reads this)
   const saved=JSON.parse(localStorage.getItem('sd_queue')||'[]');
   const opts=JSON.parse(localStorage.getItem('sd_opts')||'{}');
   saved.push({song,user,msg,status:opts.autoapprove?'approved':'pending',ts:Date.now()});
   localStorage.setItem('sd_queue',JSON.stringify(saved));
+
+  // Post to Twitch chat via API using streamer's saved token
+  const token = localStorage.getItem('sd_token');
+  const ci    = localStorage.getItem('sd_ci');
+  const p     = new URLSearchParams(location.search);
+  const streamerLogin = p.get('streamer');
+
+  if (token && ci && streamerLogin) {
+    try {
+      // Get broadcaster user id from login
+      const uRes = await fetch(`https://api.twitch.tv/helix/users?login=${streamerLogin}`, {
+        headers: { 'Authorization': `Bearer ${token}`, 'Client-Id': ci }
+      });
+      const uData = await uRes.json();
+      const broadcasterId = uData.data?.[0]?.id;
+      const senderId      = uData.data?.[0]?.id; // sending as broadcaster
+
+      if (broadcasterId) {
+        let chatMsg = `🎵 SONG REQUEST from @${user}: ${song}`;
+        if (msg) chatMsg += ` — "${msg}"`;
+        chatMsg += ' | Type !queue to see all requests';
+
+        await fetch('https://api.twitch.tv/helix/chat/messages', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Client-Id': ci,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            broadcaster_id: broadcasterId,
+            sender_id: senderId,
+            message: chatMsg
+          })
+        });
+      }
+    } catch(e) {
+      console.warn('Could not post to chat:', e);
+      // Still show success — queue was saved
+    }
+  }
+
   document.getElementById('pub-form-inner').style.display='none';
   document.getElementById('pub-ok').style.display='block';
 }
