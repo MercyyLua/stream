@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamDesk — Twitch Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --purple: #9147ff;
+      --purple-dark: #6b2fc5;
+      --purple-glow: rgba(145, 71, 255, 0.3);
+      --bg: #0e0e10;
+      --bg2: #18181b;
+      --bg3: #26262c;
+      --border: rgba(255,255,255,0.08);
+      --text: #efeff1;
+      --muted: #adadb8;
+      --red: #e53935;
+      --green: #00c853;
+      --mono: 'DM Mono', monospace;
+      --sans: 'DM Sans', sans-serif;
+      --display: 'Syne', sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; overflow-x: hidden; }
+
+    /* ─── Noise texture overlay ─── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      opacity: 0.4;
+    }
+
+    /* ─── LOGIN SCREEN ─── */
+    #login-screen {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--bg);
+    }
+    .login-card {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 48px 40px;
+      max-width: 440px; width: 90%;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .login-card::before {
+      content: '';
+      position: absolute; top: -60px; left: 50%; transform: translateX(-50%);
+      width: 200px; height: 200px;
+      background: var(--purple-glow);
+      border-radius: 50%;
+      filter: blur(60px);
+      pointer-events: none;
+    }
+    .login-logo {
+      font-family: var(--display);
+      font-size: 28px; font-weight: 800;
+      color: var(--text);
+      letter-spacing: -1px;
+      margin-bottom: 6px;
+    }
+    .login-logo span { color: var(--purple); }
+    .login-sub { font-size: 14px; color: var(--muted); margin-bottom: 32px; }
+    .login-field-group { text-align: left; margin-bottom: 20px; }
+    .login-field-group label { font-size: 11px; font-family: var(--mono); color: var(--muted); letter-spacing: 1px; text-transform: uppercase; display: block; margin-bottom: 7px; }
+    .login-field-group input {
+      width: 100%; background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px; color: var(--text);
+      font-family: var(--mono); font-size: 13px;
+      outline: none; transition: border-color 0.2s;
+    }
+    .login-field-group input:focus { border-color: var(--purple); }
+    .twitch-login-btn {
+      width: 100%; padding: 13px;
+      background: var(--purple); color: white;
+      border: none; border-radius: 10px;
+      font-family: var(--display); font-size: 15px; font-weight: 700;
+      cursor: pointer; transition: all 0.2s;
+      margin-bottom: 12px;
+    }
+    .twitch-login-btn:hover { background: var(--purple-dark); transform: translateY(-1px); }
+    .login-help { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .login-help a { color: var(--purple); text-decoration: none; }
+
+    /* ─── MAIN APP ─── */
+    #app { display: none; position: relative; z-index: 1; }
+    
+    /* ─── SIDEBAR ─── */
+    .sidebar {
+      position: fixed; left: 0; top: 0; bottom: 0;
+      width: 220px;
+      background: var(--bg2);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      z-index: 50; padding: 24px 0;
+    }
+    .sidebar-logo {
+      font-family: var(--display); font-size: 20px; font-weight: 800;
+      color: var(--text); letter-spacing: -0.5px;
+      padding: 0 20px 24px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-logo span { color: var(--purple); }
+    .sidebar-user {
+      display: flex; align-items: center; gap: 10px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-avatar {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 2px solid var(--purple);
+      object-fit: cover;
+    }
+    .sidebar-avatar-placeholder {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--purple); display: flex; align-items: center; justify-content: center;
+      font-family: var(--display); font-size: 14px; font-weight: 700; color: white;
+    }
+    .sidebar-username { font-size: 14px; font-weight: 500; color: var(--text); }
+    .sidebar-status { font-size: 11px; font-family: var(--mono); }
+    .status-live { color: var(--red); }
+    .status-offline { color: var(--muted); }
+    .sidebar-nav { flex: 1; padding: 12px 0; }
+    .nav-item {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 20px; cursor: pointer;
+      font-size: 14px; color: var(--muted);
+      transition: all 0.15s; border-left: 3px solid transparent;
+    }
+    .nav-item:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+    .nav-item.active { color: var(--purple); border-left-color: var(--purple); background: rgba(145,71,255,0.08); }
+    .nav-icon { font-size: 16px; width: 20px; text-align: center; }
+    .sidebar-bottom { padding: 16px 20px; border-top: 1px solid var(--border); }
+    .logout-btn {
+      width: 100%; padding: 9px; background: none;
+      border: 1px solid var(--border); border-radius: 8px;
+      color: var(--muted); font-size: 13px; cursor: pointer;
+      transition: all 0.15s; font-family: var(--sans);
+    }
+    .logout-btn:hover { border-color: var(--red); color: var(--red); }
+
+    /* ─── MAIN CONTENT ─── */
+    .main { margin-left: 220px; padding: 28px 32px; min-height: 100vh; }
+    .page { display: none; }
+    .page.active { display: block; }
+    .page-title {
+      font-family: var(--display); font-size: 26px; font-weight: 800;
+      margin-bottom: 24px; letter-spacing: -0.5px;
+    }
+    .page-title span { color: var(--purple); }
+
+    /* ─── CARDS ─── */
+    .card {
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px 24px;
+    }
+    .card-title { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 14px; }
+
+    /* ─── DASHBOARD GRID ─── */
+    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+    .stat-card {
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px 20px;
+      position: relative; overflow: hidden;
+    }
+    .stat-card::after {
+      content: ''; position: absolute; bottom: -20px; right: -20px;
+      width: 80px; height: 80px; border-radius: 50%;
+      background: var(--purple-glow); filter: blur(30px);
+    }
+    .stat-value { font-family: var(--display); font-size: 32px; font-weight: 800; color: var(--text); line-height: 1; }
+    .stat-label { font-size: 12px; color: var(--muted); margin-top: 6px; font-family: var(--mono); }
+    .stat-change { font-size: 11px; margin-top: 4px; font-family: var(--mono); }
+    .up { color: var(--green); }
+    .down { color: var(--red); }
+
+    .dash-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }
+    .dash-col { display: flex; flex-direction: column; gap: 20px; }
+
+    /* ─── LIVE INDICATOR ─── */
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(229,57,53,0.15); border: 1px solid rgba(229,57,53,0.3);
+      border-radius: 20px; padding: 4px 12px;
+      font-family: var(--mono); font-size: 11px; color: var(--red);
+      margin-bottom: 16px;
+    }
+    .live-dot { width: 7px; height: 7px; background: var(--red); border-radius: 50%; animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    /* ─── STREAM INFO FORM ─── */
+    .form-group { margin-bottom: 14px; }
+    .form-label { font-size: 11px; font-family: var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px; display: block; }
+    .form-input, .form-select {
+      width: 100%; background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; color: var(--text);
+      font-family: var(--sans); font-size: 14px; outline: none;
+      transition: border-color 0.2s;
+    }
+    .form-input:focus, .form-select:focus { border-color: var(--purple); }
+    .form-select option { background: var(--bg3); }
+    .btn-primary {
+      background: var(--purple); color: white; border: none;
+      padding: 10px 20px; border-radius: 10px;
+      font-family: var(--display); font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .btn-primary:hover { background: var(--purple-dark); transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--bg3); color: var(--text); border: 1px solid var(--border);
+      padding: 10px 20px; border-radius: 10px;
+      font-family: var(--sans); font-size: 14px;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .btn-secondary:hover { border-color: var(--purple); color: var(--purple); }
+    .btn-danger {
+      background: rgba(229,57,53,0.15); color: var(--red); border: 1px solid rgba(229,57,53,0.3);
+      padding: 10px 20px; border-radius: 10px;
+      font-family: var(--sans); font-size: 14px;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .btn-danger:hover { background: rgba(229,57,53,0.25); }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    /* ─── QUICK ACTIONS ─── */
+    .actions-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .action-tile {
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 14px;
+      cursor: pointer; transition: all 0.2s; text-align: center;
+    }
+    .action-tile:hover { border-color: var(--purple); background: rgba(145,71,255,0.06); transform: translateY(-1px); }
+    .action-tile:active { transform: scale(0.97); }
+    .action-tile .icon { font-size: 22px; margin-bottom: 6px; }
+    .action-tile .label { font-size: 13px; font-weight: 500; color: var(--text); }
+    .action-tile .sub { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+    /* ─── CHAT ─── */
+    .chat-feed {
+      height: 220px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 8px;
+      scrollbar-width: thin; scrollbar-color: var(--bg3) transparent;
+    }
+    .chat-feed::-webkit-scrollbar { width: 4px; }
+    .chat-feed::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 4px; }
+    .chat-message { font-size: 13px; line-height: 1.5; }
+    .chat-name { font-weight: 500; color: var(--purple); }
+    .chat-text { color: var(--text); }
+    .chat-empty { font-size: 13px; color: var(--muted); font-style: italic; text-align: center; padding: 20px 0; }
+
+    /* ─── AD TIMER ─── */
+    #ad-countdown { display: none; }
+    .ad-bar { height: 4px; background: var(--bg3); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+    .ad-bar-fill { height: 100%; background: var(--purple); border-radius: 2px; width: 100%; transition: width 1s linear; }
+
+    /* ─── MUSIC REQUESTS PAGE ─── */
+    .music-layout { display: grid; grid-template-columns: 1fr 1.2fr; gap: 20px; }
+    .request-list { display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bg3) transparent; }
+    .request-item {
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 16px;
+      display: flex; align-items: center; gap: 12px;
+      transition: border-color 0.15s;
+    }
+    .request-item:hover { border-color: rgba(145,71,255,0.4); }
+    .request-item.playing { border-color: var(--purple); background: rgba(145,71,255,0.08); }
+    .req-num {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      min-width: 20px; text-align: center;
+    }
+    .req-info { flex: 1; min-width: 0; }
+    .req-title { font-size: 14px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .req-by { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+    .req-actions { display: flex; gap: 6px; }
+    .req-btn {
+      background: none; border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 10px;
+      font-size: 12px; color: var(--muted); cursor: pointer;
+      transition: all 0.15s; font-family: var(--sans);
+    }
+    .req-btn:hover { border-color: var(--purple); color: var(--purple); }
+    .req-btn.approve { color: var(--green); border-color: rgba(0,200,83,0.3); }
+    .req-btn.approve:hover { background: rgba(0,200,83,0.1); }
+    .req-btn.reject { color: var(--red); border-color: rgba(229,57,53,0.3); }
+    .req-btn.reject:hover { background: rgba(229,57,53,0.1); }
+    .req-badge {
+      font-size: 10px; font-family: var(--mono);
+      padding: 3px 8px; border-radius: 20px;
+    }
+    .badge-pending { background: rgba(255,165,0,0.15); color: orange; border: 1px solid rgba(255,165,0,0.3); }
+    .badge-approved { background: rgba(0,200,83,0.15); color: var(--green); border: 1px solid rgba(0,200,83,0.3); }
+    .badge-playing { background: rgba(145,71,255,0.15); color: var(--purple); border: 1px solid rgba(145,71,255,0.3); }
+
+    /* public request form preview */
+    .public-preview {
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 16px; overflow: hidden;
+    }
+    .preview-header {
+      background: var(--purple); padding: 16px 20px;
+      font-family: var(--display); font-size: 16px; font-weight: 700; color: white;
+    }
+    .preview-body { padding: 20px; }
+    .preview-input {
+      width: 100%; background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; color: var(--text);
+      font-family: var(--sans); font-size: 14px; outline: none; margin-bottom: 10px;
+      transition: border-color 0.2s;
+    }
+    .preview-input:focus { border-color: var(--purple); }
+    .preview-submit {
+      width: 100%; padding: 11px; background: var(--purple);
+      border: none; border-radius: 10px; color: white;
+      font-family: var(--display); font-size: 14px; font-weight: 700;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .preview-submit:hover { background: var(--purple-dark); }
+    .preview-note { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+
+    /* ─── SETTINGS PAGE ─── */
+    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .toggle-row:last-child { border-bottom: none; }
+    .toggle-label { font-size: 14px; color: var(--text); }
+    .toggle-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .toggle {
+      position: relative; width: 44px; height: 24px;
+      background: var(--bg3); border-radius: 12px; cursor: pointer;
+      border: 1px solid var(--border); transition: background 0.2s;
+    }
+    .toggle.on { background: var(--purple); border-color: var(--purple); }
+    .toggle::after {
+      content: ''; position: absolute; top: 3px; left: 3px;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: white; transition: transform 0.2s;
+    }
+    .toggle.on::after { transform: translateX(20px); }
+
+    /* ─── TOAST ─── */
+    #toast {
+      position: fixed; bottom: 28px; right: 28px; z-index: 999;
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 20px;
+      font-size: 14px; color: var(--text);
+      transform: translateY(20px); opacity: 0;
+      transition: all 0.3s; pointer-events: none;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+
+    /* ─── PUBLIC REQUEST PAGE ─── */
+    #public-page {
+      display: none; position: fixed; inset: 0; z-index: 200;
+      background: var(--bg); overflow-y: auto;
+    }
+    .public-container {
+      max-width: 480px; margin: 0 auto; padding: 48px 24px;
+    }
+    .public-logo { font-family: var(--display); font-size: 24px; font-weight: 800; color: var(--text); margin-bottom: 4px; }
+    .public-logo span { color: var(--purple); }
+    .public-streamer { font-size: 14px; color: var(--muted); margin-bottom: 32px; }
+    .public-form-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 20px; padding: 28px; }
+    .public-success { display: none; text-align: center; padding: 20px 0; }
+    .public-success .check { font-size: 48px; margin-bottom: 12px; }
+    .public-success h3 { font-family: var(--display); font-size: 20px; font-weight: 700; margin-bottom: 8px; }
+    .public-success p { font-size: 14px; color: var(--muted); }
+
+    /* ─── RESPONSIVE ─── */
+    @media (max-width: 900px) {
+      .sidebar { width: 60px; }
+      .sidebar-logo, .sidebar-username, .sidebar-status, .nav-item span, .sidebar-bottom { display: none; }
+      .nav-item { justify-content: center; padding: 12px; }
+      .main { margin-left: 60px; padding: 20px 16px; }
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .dash-grid, .music-layout, .settings-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-logo">Stream<span>Desk</span></div>
+    <div class="login-sub">Your PS5 stream command center</div>
+    <div class="login-field-group">
+      <label>Twitch Client ID</label>
+      <input type="text" id="client-id-input" placeholder="Enter your Client ID..." />
+    </div>
+    <button class="twitch-login-btn" onclick="startLogin()">Connect with Twitch</button>
+    <div class="login-help">
+      Get your Client ID at <a href="https://dev.twitch.tv/console" target="_blank">dev.twitch.tv/console</a><br/>
+      Set OAuth redirect URL to <strong id="redirect-display"></strong>
+    </div>
+  </div>
+</div>
+
+<!-- TOKEN PASTE SCREEN (shown after OAuth redirect) -->
+<div id="token-screen" style="display:none; position:fixed; inset:0; z-index:101; background:var(--bg); display:none; align-items:center; justify-content:center;">
+  <div class="login-card">
+    <div class="login-logo">Stream<span>Desk</span></div>
+    <div class="login-sub">Almost there — paste your token</div>
+    <div class="login-field-group">
+      <label>Access Token (from URL after login)</label>
+      <input type="text" id="token-paste-input" placeholder="Paste access_token value here..." />
+    </div>
+    <button class="twitch-login-btn" onclick="submitToken()">Connect</button>
+    <div class="login-help" style="margin-top:12px;">After Twitch login, copy the <code>access_token=...</code> value from your browser URL bar and paste it above.</div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app">
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">Stream<span>Desk</span></div>
+    <div class="sidebar-user">
+      <div id="sb-avatar-wrap">
+        <div class="sidebar-avatar-placeholder" id="sb-initials">?</div>
+      </div>
+      <div>
+        <div class="sidebar-username" id="sb-username">Loading...</div>
+        <div class="sidebar-status" id="sb-status">—</div>
+      </div>
+    </div>
+    <div class="sidebar-nav">
+      <div class="nav-item active" onclick="showPage('dashboard')">
+        <span class="nav-icon">📊</span><span>Dashboard</span>
+      </div>
+      <div class="nav-item" onclick="showPage('stream')">
+        <span class="nav-icon">🎮</span><span>Stream</span>
+      </div>
+      <div class="nav-item" onclick="showPage('music')">
+        <span class="nav-icon">🎵</span><span>Music Requests</span>
+      </div>
+      <div class="nav-item" onclick="showPage('settings')">
+        <span class="nav-icon">⚙️</span><span>Settings</span>
+      </div>
+    </div>
+    <div class="sidebar-bottom">
+      <button class="logout-btn" onclick="logout()">Log out</button>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="main">
+
+    <!-- DASHBOARD -->
+    <div class="page active" id="page-dashboard">
+      <div class="page-title">Dashboard <span id="live-indicator-title"></span></div>
+
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-value" id="stat-viewers">—</div>
+          <div class="stat-label">// viewers</div>
+          <div class="stat-change" id="stat-viewers-change"></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-followers">—</div>
+          <div class="stat-label">// followers</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-music">0</div>
+          <div class="stat-label">// song requests</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-uptime">0:00</div>
+          <div class="stat-label">// uptime</div>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <div class="dash-col">
+          <div class="card">
+            <div class="card-title">// stream info</div>
+            <div id="dash-stream-title" style="font-family:var(--display);font-size:18px;font-weight:700;margin-bottom:4px;">Not streaming</div>
+            <div id="dash-stream-game" style="font-size:13px;color:var(--muted);font-family:var(--mono);">—</div>
+          </div>
+          <div class="card">
+            <div class="card-title">// live chat</div>
+            <div class="chat-feed" id="chat-feed">
+              <div class="chat-empty">Connect to see live chat</div>
+            </div>
+          </div>
+        </div>
+        <div class="dash-col">
+          <div class="card">
+            <div class="card-title">// quick actions</div>
+            <div class="actions-grid">
+              <div class="action-tile" onclick="runAd()">
+                <div class="icon">📺</div>
+                <div class="label" id="ad-btn-label">Run Ad</div>
+                <div class="sub">30 seconds</div>
+              </div>
+              <div class="action-tile" onclick="createClip()">
+                <div class="icon">✂️</div>
+                <div class="label">Clip It</div>
+                <div class="sub">last 30s</div>
+              </div>
+              <div class="action-tile" onclick="showPage('music')">
+                <div class="icon">🎵</div>
+                <div class="label">Music Queue</div>
+                <div class="sub" id="pending-count-btn">0 pending</div>
+              </div>
+              <div class="action-tile" onclick="refreshAll()">
+                <div class="icon">🔄</div>
+                <div class="label">Refresh</div>
+                <div class="sub">update stats</div>
+              </div>
+            </div>
+            <div id="ad-countdown" style="margin-top:12px;">
+              <div style="font-size:12px;color:var(--muted);font-family:var(--mono);">Ad running: <span id="ad-secs">30</span>s remaining</div>
+              <div class="ad-bar"><div class="ad-bar-fill" id="ad-bar-fill"></div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">// music requests</div>
+            <div id="dash-music-list" style="display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:13px;color:var(--muted);font-style:italic;">No requests yet</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STREAM PAGE -->
+    <div class="page" id="page-stream">
+      <div class="page-title">Stream <span style="color:var(--purple)">Control</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+        <div>
+          <div class="card" style="margin-bottom:20px;">
+            <div class="card-title">// update stream info</div>
+            <div class="form-group">
+              <label class="form-label">Stream Title</label>
+              <input class="form-input" id="stream-title-input" placeholder="What's your stream about?" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Game / Category</label>
+              <input class="form-input" id="stream-game-input" placeholder="e.g. Call of Duty: Warzone" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tags (comma separated)</label>
+              <input class="form-input" id="stream-tags-input" placeholder="e.g. FPS, English, PS5" />
+            </div>
+            <div class="btn-row">
+              <button class="btn-primary" onclick="updateStream()">Update Stream</button>
+              <button class="btn-secondary" onclick="loadStreamInfo()">Reload Info</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">// create clip</div>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Save the last 30 seconds of your stream as a clip.</p>
+            <button class="btn-primary" onclick="createClip()" style="width:100%">✂️ Create Clip Now</button>
+          </div>
+        </div>
+        <div>
+          <div class="card" style="margin-bottom:20px;">
+            <div class="card-title">// run ad</div>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Run a mid-roll ad on your stream. Requires Affiliate or Partner status.</p>
+            <div class="form-group">
+              <label class="form-label">Ad Duration</label>
+              <select class="form-select" id="ad-duration">
+                <option value="30">30 seconds</option>
+                <option value="60">60 seconds</option>
+                <option value="90">90 seconds</option>
+                <option value="120">120 seconds</option>
+              </select>
+            </div>
+            <button class="btn-primary" onclick="runAd()" style="width:100%">📺 Run Ad</button>
+            <div id="ad-countdown-stream" style="display:none;margin-top:14px;">
+              <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">Ad running: <span id="ad-secs-stream">30</span>s remaining</div>
+              <div class="ad-bar"><div class="ad-bar-fill" id="ad-bar-fill-stream"></div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">// channel info</div>
+            <div id="channel-info-display" style="font-size:13px;color:var(--muted);">Loading...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MUSIC PAGE -->
+    <div class="page" id="page-music">
+      <div class="page-title">Music <span style="color:var(--purple)">Requests</span></div>
+      <div class="music-layout">
+        <div>
+          <div class="card" style="margin-bottom:16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+              <div class="card-title" style="margin-bottom:0">// request queue</div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="clearApproved()">Clear done</button>
+                <button class="btn-danger" style="padding:6px 12px;font-size:12px;" onclick="clearAll()">Clear all</button>
+              </div>
+            </div>
+            <div class="request-list" id="request-list">
+              <div style="font-size:13px;color:var(--muted);font-style:italic;padding:12px 0;text-align:center;">No requests yet — share your request link!</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-title">// your request page</div>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">Share this link in your Twitch chat so viewers can request songs:</p>
+            <div style="display:flex;gap:8px;margin-bottom:16px;">
+              <input class="form-input" id="request-link" readonly style="font-family:var(--mono);font-size:12px;" />
+              <button class="btn-primary" onclick="copyRequestLink()">Copy</button>
+            </div>
+            <div class="public-preview">
+              <div class="preview-header">🎵 Request a Song</div>
+              <div class="preview-body">
+                <input class="preview-input" placeholder="Song name + artist..." id="preview-song-input" />
+                <input class="preview-input" placeholder="Your Twitch username" id="preview-user-input" />
+                <button class="preview-submit" onclick="submitPreviewRequest()">Submit Request</button>
+                <div class="preview-note">Your request will be reviewed by the streamer before being added to the queue.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS PAGE -->
+    <div class="page" id="page-settings">
+      <div class="page-title">Settings</div>
+      <div class="settings-grid">
+        <div>
+          <div class="card" style="margin-bottom:20px;">
+            <div class="card-title">// music request settings</div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-label">Accept Requests</div>
+                <div class="toggle-sub">Allow viewers to submit songs</div>
+              </div>
+              <div class="toggle on" id="toggle-requests" onclick="toggleSetting('requests')"></div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-label">Auto-approve requests</div>
+                <div class="toggle-sub">Skip manual approval</div>
+              </div>
+              <div class="toggle" id="toggle-auto" onclick="toggleSetting('auto')"></div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-label">Subscribers only</div>
+                <div class="toggle-sub">Only subs can request</div>
+              </div>
+              <div class="toggle" id="toggle-subonly" onclick="toggleSetting('subonly')"></div>
+            </div>
+            <div class="form-group" style="margin-top:14px;">
+              <label class="form-label">Max requests per user</label>
+              <input class="form-input" type="number" value="3" min="1" max="20" id="max-requests" />
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">// account</div>
+            <div id="settings-user-info" style="margin-bottom:16px;font-size:13px;color:var(--muted);">Loading...</div>
+            <button class="btn-danger" onclick="logout()" style="width:100%">Log out of StreamDesk</button>
+          </div>
+        </div>
+        <div>
+          <div class="card" style="margin-bottom:20px;">
+            <div class="card-title">// blocked words</div>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">Block songs with these words in the title:</p>
+            <textarea class="form-input" rows="5" id="blocked-words" placeholder="Enter words, one per line..." style="resize:vertical;line-height:1.6;"></textarea>
+            <button class="btn-primary" style="margin-top:10px;" onclick="saveBlockedWords()">Save</button>
+          </div>
+          <div class="card">
+            <div class="card-title">// how to setup</div>
+            <div style="font-size:13px;color:var(--muted);line-height:1.8;">
+              <div>1. Go to <strong style="color:var(--text)">Music Requests</strong> tab</div>
+              <div>2. Copy your request link</div>
+              <div>3. Post it in your Twitch chat: <span style="font-family:var(--mono);font-size:12px;color:var(--purple)">!songrequest</span></div>
+              <div>4. Viewers click the link and submit songs</div>
+              <div>5. Approve/reject from your queue</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- PUBLIC REQUEST PAGE -->
+<div id="public-page">
+  <div class="public-container">
+    <div class="public-logo">Stream<span>Desk</span></div>
+    <div class="public-streamer" id="public-streamer-name">Song Request</div>
+    <div class="public-form-card">
+      <div id="public-form">
+        <div class="form-group">
+          <label class="form-label">Song + Artist</label>
+          <input class="form-input" id="pub-song" placeholder="e.g. Blinding Lights - The Weeknd" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Your Twitch Username</label>
+          <input class="form-input" id="pub-user" placeholder="Your username" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Message (optional)</label>
+          <input class="form-input" id="pub-msg" placeholder="Any message for the streamer..." />
+        </div>
+        <button class="btn-primary" style="width:100%;padding:13px;" onclick="submitPublicRequest()">🎵 Submit Request</button>
+      </div>
+      <div class="public-success" id="public-success">
+        <div class="check">🎵</div>
+        <h3>Request Submitted!</h3>
+        <p>Your song request has been sent to the streamer. They'll add it to the queue if approved!</p>
+        <button class="btn-secondary" style="margin-top:16px;" onclick="resetPublicForm()">Request Another</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const CONFIG = {
+  CLIENT_ID: '',
+  REDIRECT_URI: window.location.origin + window.location.pathname,
+};
+
+let state = {
+  token: null,
+  userId: null,
+  user: null,
+  isLive: false,
+  uptimeStart: null,
+  uptimeInterval: null,
+  viewerInterval: null,
+  requests: [],
+  settings: { requests: true, auto: false, subonly: false, maxPerUser: 3 },
+  blockedWords: [],
+  adRunning: false,
+  chatMessages: [],
+};
+
+// ─── INIT ───
+window.onload = () => {
+  document.getElementById('redirect-display').textContent = CONFIG.REDIRECT_URI;
+  document.getElementById('request-link').value = `${CONFIG.REDIRECT_URI}?request=1&streamer=you`;
+
+  const saved = localStorage.getItem('streamdesk_token');
+  const savedClient = localStorage.getItem('streamdesk_client');
+  if (saved && savedClient) {
+    CONFIG.CLIENT_ID = savedClient;
+    state.token = saved;
+    initApp();
+    return;
+  }
+
+  const hash = window.location.hash;
+  if (hash && hash.includes('access_token')) {
+    const params = new URLSearchParams(hash.substring(1));
+    const token = params.get('access_token');
+    const clientId = localStorage.getItem('streamdesk_pending_client');
+    if (token && clientId) {
+      CONFIG.CLIENT_ID = clientId;
+      state.token = token;
+      localStorage.setItem('streamdesk_token', token);
+      localStorage.setItem('streamdesk_client', clientId);
+      window.history.replaceState({}, '', window.location.pathname);
+      initApp();
+      return;
+    }
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('request') === '1') {
+    showPublicPage(params.get('streamer'));
+    return;
+  }
+
+  document.getElementById('login-screen').style.display = 'flex';
+  const ci = localStorage.getItem('streamdesk_pending_client') || '';
+  if (ci) document.getElementById('client-id-input').value = ci;
+};
+
+function startLogin() {
+  const clientId = document.getElementById('client-id-input').value.trim();
+  if (!clientId) return toast('Enter your Client ID first');
+  CONFIG.CLIENT_ID = clientId;
+  localStorage.setItem('streamdesk_pending_client', clientId);
+  const scopes = 'channel:manage:broadcast channel:read:stream_key channel:manage:ads clips:edit user:read:email';
+  const url = `https://id.twitch.tv/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(CONFIG.REDIRECT_URI)}&response_type=token&scope=${encodeURIComponent(scopes)}`;
+  window.location.href = url;
+}
+
+function submitToken() {
+  const val = document.getElementById('token-paste-input').value.trim();
+  if (!val) return;
+  state.token = val;
+  localStorage.setItem('streamdesk_token', val);
+  document.getElementById('token-screen').style.display = 'none';
+  initApp();
+}
+
+async function initApp() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+
+  try {
+    await loadUser();
+    await loadStreamInfo();
+    await loadFollowers();
+    startUptimeTick();
+    startViewerPoll();
+    loadSavedRequests();
+    updateRequestLink();
+  } catch(e) {
+    toast('Error: ' + e.message);
+    if (e.message.includes('401')) logout();
+  }
+}
+
+// ─── API ───
+async function api(endpoint, method = 'GET', body = null) {
+  const opts = {
+    method,
+    headers: {
+      'Authorization': `Bearer ${state.token}`,
+      'Client-Id': CONFIG.CLIENT_ID,
+      'Content-Type': 'application/json',
+    }
+  };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(`https://api.twitch.tv/helix/${endpoint}`, opts);
+  if (res.status === 204) return null;
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json();
+}
+
+async function loadUser() {
+  const data = await api('users');
+  state.user = data.data[0];
+  state.userId = state.user.id;
+  document.getElementById('sb-username').textContent = state.user.display_name;
+  const initials = state.user.display_name.substring(0, 2).toUpperCase();
+  const avatarWrap = document.getElementById('sb-avatar-wrap');
+  if (state.user.profile_image_url) {
+    avatarWrap.innerHTML = `<img class="sidebar-avatar" src="${state.user.profile_image_url}" />`;
+  } else {
+    document.getElementById('sb-initials').textContent = initials;
+  }
+  document.getElementById('settings-user-info').innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+      <img src="${state.user.profile_image_url}" style="width:44px;height:44px;border-radius:50%;border:2px solid var(--purple);" />
+      <div>
+        <div style="font-size:15px;font-weight:500;color:var(--text);">${state.user.display_name}</div>
+        <div style="font-size:12px;font-family:var(--mono);">${state.user.login}</div>
+      </div>
+    </div>
+  `;
+}
+
+async function loadStreamInfo() {
+  try {
+    const sd = await api(`streams?user_id=${state.userId}`);
+    const stream = sd.data[0];
+    state.isLive = !!stream;
+
+    document.getElementById('sb-status').textContent = state.isLive ? '● LIVE' : '○ offline';
+    document.getElementById('sb-status').className = 'sidebar-status ' + (state.isLive ? 'status-live' : 'status-offline');
+    document.getElementById('live-indicator-title').textContent = state.isLive ? '🔴' : '';
+
+    if (stream) {
+      document.getElementById('stat-viewers').textContent = stream.viewer_count.toLocaleString();
+      document.getElementById('dash-stream-title').textContent = stream.title;
+      document.getElementById('dash-stream-game').textContent = stream.game_name;
+      document.getElementById('stream-title-input').value = stream.title;
+      document.getElementById('stream-game-input').value = stream.game_name;
+      if (!state.uptimeStart) state.uptimeStart = new Date(stream.started_at);
+    } else {
+      document.getElementById('stat-viewers').textContent = '—';
+      document.getElementById('dash-stream-title').textContent = 'Not streaming';
+      document.getElementById('dash-stream-game').textContent = '—';
+    }
+
+    const cd = await api(`channels?broadcaster_id=${state.userId}`);
+    const ch = cd.data[0];
+    if (ch) {
+      document.getElementById('channel-info-display').innerHTML = `
+        <div style="margin-bottom:8px;"><span style="color:var(--muted)">Channel: </span>${ch.broadcaster_name}</div>
+        <div style="margin-bottom:8px;"><span style="color:var(--muted)">Title: </span>${ch.title || '—'}</div>
+        <div style="margin-bottom:8px;"><span style="color:var(--muted)">Game: </span>${ch.game_name || '—'}</div>
+        <div><span style="color:var(--muted)">Language: </span>${ch.broadcaster_language || '—'}</div>
+      `;
+      if (!stream) {
+        document.getElementById('stream-title-input').value = ch.title || '';
+        document.getElementById('stream-game-input').value = ch.game_name || '';
+      }
+    }
+  } catch(e) { console.warn('Stream load error', e); }
+}
+
+async function loadFollowers() {
+  try {
+    const data = await api(`channels/followers?broadcaster_id=${state.userId}`);
+    if (data && data.total !== undefined) {
+      document.getElementById('stat-followers').textContent = data.total.toLocaleString();
+    }
+  } catch(e) {}
+}
+
+async function updateStream() {
+  const title = document.getElementById('stream-title-input').value.trim();
+  const gameName = document.getElementById('stream-game-input').value.trim();
+  if (!title) return toast('Enter a title');
+
+  try {
+    let gameId = null;
+    if (gameName) {
+      const gd = await api(`games?name=${encodeURIComponent(gameName)}`);
+      if (gd.data && gd.data[0]) gameId = gd.data[0].id;
+    }
+
+    const body = { title };
+    if (gameId) body.game_id = gameId;
+
+    await api(`channels?broadcaster_id=${state.userId}`, 'PATCH', body);
+    document.getElementById('dash-stream-title').textContent = title;
+    document.getElementById('dash-stream-game').textContent = gameName;
+    toast('✅ Stream updated!');
+    loadStreamInfo();
+  } catch(e) { toast('Update failed: ' + e.message); }
+}
+
+let adTimer = null;
+function runAd() {
+  if (state.adRunning) return toast('Ad already running!');
+  const dur = parseInt(document.getElementById('ad-duration')?.value || 30);
+
+  api(`channels/commercial`, 'POST', { broadcaster_id: state.userId, length: dur })
+    .then(() => toast('📺 Ad started!'))
+    .catch(() => toast('Ad failed — need Affiliate/Partner'));
+
+  state.adRunning = true;
+  let secs = dur;
+  const countdown = document.getElementById('ad-countdown');
+  const countdownStream = document.getElementById('ad-countdown-stream');
+  const fill = document.getElementById('ad-bar-fill');
+  const fillStream = document.getElementById('ad-bar-fill-stream');
+  if (countdown) countdown.style.display = 'block';
+  if (countdownStream) countdownStream.style.display = 'block';
+
+  const tick = () => {
+    secs--;
+    const pct = (secs / dur * 100).toFixed(0) + '%';
+    if (document.getElementById('ad-secs')) document.getElementById('ad-secs').textContent = secs;
+    if (document.getElementById('ad-secs-stream')) document.getElementById('ad-secs-stream').textContent = secs;
+    if (fill) fill.style.width = pct;
+    if (fillStream) fillStream.style.width = pct;
+    document.getElementById('ad-btn-label').textContent = `Ad: ${secs}s`;
+    if (secs <= 0) {
+      state.adRunning = false;
+      if (countdown) countdown.style.display = 'none';
+      if (countdownStream) countdownStream.style.display = 'none';
+      document.getElementById('ad-btn-label').textContent = 'Run Ad';
+      toast('Ad finished!');
+    } else {
+      adTimer = setTimeout(tick, 1000);
+    }
+  };
+  adTimer = setTimeout(tick, 1000);
+}
+
+async function createClip() {
+  try {
+    const res = await api(`clips?broadcaster_id=${state.userId}`, 'POST');
+    if (res && res.data && res.data[0]) toast('✂️ Clip created!');
+    else toast('Must be live to create clips');
+  } catch(e) { toast('Clip failed — must be live'); }
+}
+
+async function refreshAll() {
+  toast('Refreshing...');
+  await loadStreamInfo();
+  await loadFollowers();
+  toast('✅ Refreshed!');
+}
+
+// ─── UPTIME ───
+function startUptimeTick() {
+  state.uptimeInterval = setInterval(() => {
+    if (!state.uptimeStart) {
+      document.getElementById('stat-uptime').textContent = '—';
+      return;
+    }
+    const secs = Math.floor((Date.now() - state.uptimeStart.getTime()) / 1000);
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    const s = secs % 60;
+    document.getElementById('stat-uptime').textContent = h > 0
+      ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
+      : `${m}:${String(s).padStart(2,'0')}`;
+  }, 1000);
+}
+
+function startViewerPoll() {
+  state.viewerInterval = setInterval(async () => {
+    try {
+      const sd = await api(`streams?user_id=${state.userId}`);
+      const stream = sd.data[0];
+      if (stream) {
+        document.getElementById('stat-viewers').textContent = stream.viewer_count.toLocaleString();
+        state.isLive = true;
+      }
+    } catch(e) {}
+  }, 30000);
+}
+
+// ─── MUSIC REQUESTS ───
+function loadSavedRequests() {
+  const saved = localStorage.getItem('streamdesk_requests');
+  if (saved) state.requests = JSON.parse(saved);
+  renderRequests();
+  updateMusicStats();
+}
+
+function saveRequests() {
+  localStorage.setItem('streamdesk_requests', JSON.stringify(state.requests));
+}
+
+function renderRequests() {
+  const list = document.getElementById('request-list');
+  const dashList = document.getElementById('dash-music-list');
+  const pending = state.requests.filter(r => r.status === 'pending').length;
+  document.getElementById('stat-music').textContent = state.requests.length;
+  document.getElementById('pending-count-btn').textContent = `${pending} pending`;
+
+  if (state.requests.length === 0) {
+    list.innerHTML = '<div style="font-size:13px;color:var(--muted);font-style:italic;padding:12px 0;text-align:center;">No requests yet — share your request link!</div>';
+    dashList.innerHTML = '<div style="font-size:13px;color:var(--muted);font-style:italic;">No requests yet</div>';
+    return;
+  }
+
+  list.innerHTML = state.requests.map((r, i) => `
+    <div class="request-item ${r.status === 'approved' ? 'playing' : ''}">
+      <div class="req-num">${i + 1}</div>
+      <div class="req-info">
+        <div class="req-title">${r.song}</div>
+        <div class="req-by">by ${r.user}${r.message ? ` · "${r.message}"` : ''}</div>
+      </div>
+      <span class="req-badge badge-${r.status === 'pending' ? 'pending' : r.status === 'approved' ? 'approved' : 'pending'}">${r.status}</span>
+      <div class="req-actions">
+        ${r.status === 'pending' ? `<button class="req-btn approve" onclick="approveRequest(${i})">✓</button>` : ''}
+        <button class="req-btn reject" onclick="rejectRequest(${i})">✕</button>
+      </div>
+    </div>
+  `).join('');
+
+  const recent = state.requests.slice(-3).reverse();
+  dashList.innerHTML = recent.map(r => `
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
+      <span style="font-size:16px;">🎵</span>
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.song}</div>
+        <div style="font-size:11px;color:var(--muted);font-family:var(--mono);">by ${r.user}</div>
+      </div>
+      <span class="req-badge badge-${r.status === 'approved' ? 'approved' : 'pending'}">${r.status}</span>
+    </div>
+  `).join('');
+}
+
+function approveRequest(i) {
+  state.requests[i].status = 'approved';
+  saveRequests(); renderRequests();
+  toast('✅ Request approved!');
+}
+
+function rejectRequest(i) {
+  state.requests.splice(i, 1);
+  saveRequests(); renderRequests();
+  toast('Request removed');
+}
+
+function clearApproved() {
+  state.requests = state.requests.filter(r => r.status !== 'approved');
+  saveRequests(); renderRequests();
+  toast('Cleared approved requests');
+}
+
+function clearAll() {
+  if (!confirm('Clear all requests?')) return;
+  state.requests = [];
+  saveRequests(); renderRequests();
+  toast('All requests cleared');
+}
+
+function updateMusicStats() { renderRequests(); }
+
+function updateRequestLink() {
+  const streamer = state.user ? state.user.login : 'streamer';
+  const link = `${CONFIG.REDIRECT_URI}?request=1&streamer=${streamer}`;
+  const el = document.getElementById('request-link');
+  if (el) el.value = link;
+}
+
+function copyRequestLink() {
+  const link = document.getElementById('request-link').value;
+  navigator.clipboard.writeText(link).then(() => toast('🔗 Link copied!'));
+}
+
+function submitPreviewRequest() {
+  const song = document.getElementById('preview-song-input').value.trim();
+  const user = document.getElementById('preview-user-input').value.trim();
+  if (!song || !user) return toast('Enter song and username');
+
+  const blocked = state.blockedWords.some(w => song.toLowerCase().includes(w.toLowerCase()));
+  if (blocked) return toast('That song is blocked');
+
+  state.requests.push({ song, user, message: '', status: state.settings.auto ? 'approved' : 'pending', ts: Date.now() });
+  saveRequests(); renderRequests();
+  document.getElementById('preview-song-input').value = '';
+  document.getElementById('preview-user-input').value = '';
+  toast('🎵 Request added to queue!');
+}
+
+// ─── SETTINGS ───
+function toggleSetting(key) {
+  state.settings[key] = !state.settings[key];
+  const el = document.getElementById(`toggle-${key}`);
+  if (el) el.classList.toggle('on', state.settings[key]);
+  localStorage.setItem('streamdesk_settings', JSON.stringify(state.settings));
+}
+
+function saveBlockedWords() {
+  const words = document.getElementById('blocked-words').value.split('\n').map(w => w.trim()).filter(Boolean);
+  state.blockedWords = words;
+  localStorage.setItem('streamdesk_blocked', JSON.stringify(words));
+  toast('Saved!');
+}
+
+// ─── PUBLIC REQUEST PAGE ───
+function showPublicPage(streamer) {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('public-page').style.display = 'block';
+  document.getElementById('public-streamer-name').textContent = streamer ? `Requesting for: ${streamer}` : 'Song Request';
+}
+
+function submitPublicRequest() {
+  const song = document.getElementById('pub-song').value.trim();
+  const user = document.getElementById('pub-user').value.trim();
+  const msg = document.getElementById('pub-msg').value.trim();
+  if (!song) return alert('Enter a song name');
+  if (!user) return alert('Enter your username');
+
+  const saved = JSON.parse(localStorage.getItem('streamdesk_requests') || '[]');
+  const settings = JSON.parse(localStorage.getItem('streamdesk_settings') || '{}');
+  const blocked = JSON.parse(localStorage.getItem('streamdesk_blocked') || '[]');
+
+  if (blocked.some(w => song.toLowerCase().includes(w.toLowerCase()))) {
+    return alert('That song is blocked by the streamer.');
+  }
+
+  saved.push({ song, user, message: msg, status: settings.auto ? 'approved' : 'pending', ts: Date.now() });
+  localStorage.setItem('streamdesk_requests', JSON.stringify(saved));
+
+  document.getElementById('public-form').style.display = 'none';
+  document.getElementById('public-success').style.display = 'block';
+}
+
+function resetPublicForm() {
+  document.getElementById('pub-song').value = '';
+  document.getElementById('pub-user').value = '';
+  document.getElementById('pub-msg').value = '';
+  document.getElementById('public-form').style.display = 'block';
+  document.getElementById('public-success').style.display = 'none';
+}
+
+// ─── NAV ───
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  const navItems = document.querySelectorAll('.nav-item');
+  const pages = ['dashboard', 'stream', 'music', 'settings'];
+  navItems[pages.indexOf(name)]?.classList.add('active');
+  if (name === 'music') { renderRequests(); updateRequestLink(); }
+}
+
+// ─── TOAST ───
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ─── LOGOUT ───
+function logout() {
+  localStorage.removeItem('streamdesk_token');
+  localStorage.removeItem('streamdesk_client');
+  clearInterval(state.uptimeInterval);
+  clearInterval(state.viewerInterval);
+  state = { token: null, userId: null, user: null, isLive: false, uptimeStart: null, uptimeInterval: null, viewerInterval: null, requests: [], settings: { requests: true, auto: false, subonly: false }, blockedWords: [], adRunning: false };
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('login-screen').style.display = 'flex';
+}
+</script>
+</body>
+</html>
